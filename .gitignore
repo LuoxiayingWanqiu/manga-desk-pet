@@ -1,0 +1,11 @@
+# 本机的东西，不进仓库
+config.json
+pet.db
+pet.db-journal
+remind_state.json
+__pycache__/
+*.pyc
+*.tmpdir
+
+# 真机截图里有别人的桌面，别传
+preview/desktop-live.png
