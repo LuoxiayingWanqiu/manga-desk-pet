@@ -1,11 +1,25 @@
 # 本机的东西，不进仓库
 config.json
+data/key.json
 pet.db
 pet.db-journal
 remind_state.json
 __pycache__/
 *.pyc
 *.tmpdir
+*.log
 
 # 真机截图里有别人的桌面，别传
-preview/desktop-live.png
+preview/
+
+# 本机生成的形象 / 截图 / 测试输入（含真人照片）
+characters/
+data/input/
+selfshot.png
+pet.ico
+
+# 调试用的一次性脚本与临时图
+_*.png
+_chibi*.png
+_screen*.png
+_*.txt
