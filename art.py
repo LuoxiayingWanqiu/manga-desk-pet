@@ -5,9 +5,10 @@
     compose(**state)   -> 560x820 的整页漫画（纸面 + 斜切线 + 角色 + 气泡）
     render_chibi(...)  -> 小人态（透明背景，只截角色）
 """
+import math
 import os
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 # ---------------------------------------------------------------- 主题常量
 PAPER = (252, 249, 251)
@@ -41,9 +42,11 @@ TITLE_H = 54
 
 FONT_DIR = "C:/Windows/Fonts"
 _FONT_CACHE = {}
+FONT_SCALE = 1.30          # 全局字号倍率：原来 8/9px 的中文根本看不清
 
 
 def font(size, bold=False):
+    size = max(9, int(round(size * FONT_SCALE)))
     key = (size, bold)
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
@@ -252,13 +255,144 @@ def chibi(d, cx, foot, scale=1.0, expr="neutral", pose="stand",
 SPRITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprites")
 _SPRITE_CACHE = {}
 
+_AVATAR = None      # Q 版形象（桌面小人用）
+_AVATAR_PATH = None  # 上面那张图的文件路径（做任务栏图标用）
+_PORTRAIT = None    # 原比例立绘（漫画页主格 / 特写用）
+
+
+def set_avatar(path):
+    """切换当前 Q 版形象；path 为空则回到内置立绘。"""
+    global _AVATAR, _AVATAR_PATH
+    _AVATAR = None
+    _AVATAR_PATH = None
+    if path:
+        try:
+            _AVATAR = Image.open(path).convert("RGBA")
+            _AVATAR_PATH = path
+        except Exception:
+            _AVATAR = None
+            _AVATAR_PATH = None
+    _SPRITE_CACHE.clear()
+    return _AVATAR is not None
+
+
+def _key_white(img, thresh=236):
+    """把纯白背景抠成透明（漫画立绘是白底）。"""
+    from collections import deque
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    px = rgb.load()
+    seen = bytearray(w * h)
+    q = deque()
+
+    def push(x, y):
+        i = y * w + x
+        if 0 <= x < w and 0 <= y < h and not seen[i]:
+            c = px[x, y]
+            if c[0] >= thresh and c[1] >= thresh and c[2] >= thresh:
+                seen[i] = 1
+                q.append(i)
+
+    for x in range(w):
+        push(x, 0)
+        push(x, h - 1)
+    for y in range(h):
+        push(0, y)
+        push(w - 1, y)
+    while q:
+        i = q.popleft()
+        x, y = i % w, i // w
+        push(x + 1, y)
+        push(x - 1, y)
+        push(x, y + 1)
+        push(x, y - 1)
+    a = img.getchannel("A").copy()
+    ap = a.load()
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            if seen[row + x]:
+                ap[x, y] = 0
+    out = img.copy()
+    out.putalpha(a)
+    return out
+
+
+def set_portrait(path):
+    """切换原比例立绘（漫画页用）；不受 Q 版形象影响。"""
+    global _PORTRAIT
+    _PORTRAIT = None
+    if path:
+        try:
+            img = Image.open(path).convert("RGBA")
+            if img.getchannel("A").getextrema()[0] >= 250:
+                img = _key_white(img)
+            _PORTRAIT = img
+        except Exception:
+            _PORTRAIT = None
+    _SPRITE_CACHE.clear()
+    return _PORTRAIT is not None
+
+
+def avatar_file():
+    """当前 Q 版形象的文件路径（做 ico 用），没有则 None。"""
+    return _AVATAR_PATH
+
+
+def has_avatar():
+    return _AVATAR is not None
+
+
+def has_portrait():
+    return _PORTRAIT is not None
+
+
+def avatar_aspect():
+    """当前形象的 宽/高，用来把小窗调成合适的比例。"""
+    if _AVATAR is None:
+        return None
+    return _AVATAR.width / float(_AVATAR.height)
+
+
+def _fit(img, height):
+    w = max(1, int(round(img.width * height / img.height)))
+    return img.resize((w, height), Image.LANCZOS)
+
 
 def sprite(name, height=None):
-    """载入立绘：sprites/<name>.png，按高度等比缩放并锐化一次后缓存。"""
+    """载入立绘。
+
+    chibi           -> Q 版形象（桌面小人）
+    body/bust/head  -> 原比例立绘（漫画页主格、特写），没有原图时退回 Q 版
+    最后都退回 sprites/<name>.png。
+    """
     key = (name, height)
     if key in _SPRITE_CACHE:
         return _SPRITE_CACHE[key]
     path = os.path.join(SPRITE_DIR, name + ".png")
+
+    img = None
+    if name == "chibi":
+        img = _AVATAR if _AVATAR is not None else _PORTRAIT
+    elif name in ("body", "bust", "head"):
+        img = _PORTRAIT if _PORTRAIT is not None else _AVATAR
+        if img is not None and name == "bust":
+            hh = max(1, int(img.height * 0.60))
+            cw = min(img.width, int(hh * 0.80))
+            x0 = max(0, (img.width - cw) // 2)
+            img = img.crop((x0, 0, x0 + cw, hh))
+        elif img is not None and name == "head":
+            hh = max(1, int(img.height * 0.30))
+            cw = min(img.width, int(hh * 1.00))
+            x0 = max(0, (img.width - cw) // 2)
+            img = img.crop((x0, 0, x0 + cw, hh))
+
+    if img is not None:
+        if height:
+            img = _fit(img, height)
+            img = img.filter(ImageFilter.UnsharpMask(radius=1.1, percent=45, threshold=2))
+        _SPRITE_CACHE[key] = img
+        return img
     if not os.path.exists(path):
         return None
     img = Image.open(path).convert("RGBA")
@@ -278,10 +412,22 @@ def ground_shadow(d, cx, y, w=90):
 PAGE = (250, 247, 250)
 PANEL_LINE = 4          # 分格线粗细
 
-P_YOU = (14, 32, 546, 168)        # 上格：你的头像 + 台词
-P_HER = (14, 178, 546, 648)       # 中格：她的舞台
-P_NOTE = (14, 658, 302, 806)      # 下左：旁白
-P_FACE = (312, 658, 546, 806)     # 下右：特写
+P_YOU = (14, 32, 546, 192)        # 上格：你的头像 + 台词
+P_HER = (14, 192, 546, 652)       # 中格：她的舞台
+P_NOTE = (14, 648, 300, 806)      # 下左：旁白
+P_FACE = (300, 648, 546, 806)     # 下右：内心
+PAGE_BOX = (14, 32, 546, 806)
+SPLIT_Y = 648
+SPLIT_X = 300
+
+# 分格线不是水平竖直的，手画的手感：每条线两端各偏 6~10px
+YOU_QUAD = [(14, 32), (546, 32), (546, 176), (14, 192)]
+HER_QUAD = [(14, 192), (546, 176), (546, 656), (14, 640)]
+NOTE_QUAD = [(14, 640), (294, 648), (300, 806), (14, 806)]
+INNER_QUAD = [(294, 648), (546, 656), (546, 806), (300, 806)]
+
+# 「你」格气泡里的输入框（画布坐标），app.py 建 tk.Entry 时也用这块，保证严丝合缝
+YOU_ENTRY = (122, 112, 500, 152)
 
 SLOTS = {
     "L1": (22, 200, 220, 292),
@@ -293,12 +439,65 @@ SLOTS = {
 }
 
 
+def tag(d, x, y, text, size=10):
+    """名字直接写在画面上，不套框；用白色描边保证压在网点上也读得清。"""
+    f = font(size, True)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)):
+        d.text((x + dx, y + dy), text, font=f, fill=WHITE)
+    d.text((x, y), text, font=f, fill=INK)
+    return f.getlength(text)
+
+
+def _split_y(x, p0, p1):
+    """直线 p0→p1 在 x 处的 y。"""
+    if p1[0] == p0[0]:
+        return p0[1]
+    t = (x - p0[0]) / float(p1[0] - p0[0])
+    return p0[1] + (p1[1] - p0[1]) * t
+
+
+def page_lines(d):
+    """整页只有一套线：外框 + 三道内部分隔线，全部带一点倾斜。"""
+    x0, y0, x1, y1 = PAGE_BOX
+    d.line([(x0, y0), (x1, y0)], fill=INK, width=PANEL_LINE)
+    d.line([(x0, y1), (x1, y1)], fill=INK, width=PANEL_LINE)
+    d.line([(x0, y0), (x0, y1)], fill=INK, width=PANEL_LINE)
+    d.line([(x1, y0), (x1, y1)], fill=INK, width=PANEL_LINE)
+    # 上下两道斜线在竖线处断开，接缝必须严丝合缝
+    d.line([(YOU_QUAD[3]), (YOU_QUAD[2])], fill=INK, width=PANEL_LINE)
+    d.line([(HER_QUAD[3]), (HER_QUAD[2])], fill=INK, width=PANEL_LINE)
+    # 竖线从「上斜线的交点」起、到下边界止，接缝不留缝
+    d.line([(NOTE_QUAD[1]), (NOTE_QUAD[2])], fill=INK, width=PANEL_LINE)
+
+
 def panel(d, box, fill=(255, 255, 255)):
     d.rectangle(list(box), fill=fill)
 
 
 def panel_border(d, box, w=PANEL_LINE):
     d.rectangle(list(box), outline=INK, width=w)
+
+
+def poly_panel(d, pts, fill=(255, 255, 255)):
+    d.polygon(pts, fill=fill)
+
+
+def poly_border(d, pts, w=PANEL_LINE):
+    d.line(list(pts) + [pts[0]], fill=INK, width=w, joint="curve")
+
+
+def rect_mask(size, box, inset=0):
+    m = Image.new("L", size, 0)
+    x0, y0, x1, y1 = box
+    ImageDraw.Draw(m).rectangle([x0 + inset, y0 + inset, x1 - inset, y1 - inset],
+                                fill=255)
+    return m
+
+
+def poly_mask(size, pts):
+    m = Image.new("L", size, 0)
+    ImageDraw.Draw(m).polygon(pts, fill=255)
+    return m
 
 
 def halftone(d, box, color=(216, 208, 220), step=11, r=1.7):
@@ -310,52 +509,109 @@ def halftone(d, box, color=(216, 208, 220), step=11, r=1.7):
 
 def header(d):
     d.rectangle([0, 0, W, H], fill=PAGE)
-    d.text((16, 8), "漫画桌宠", font=font(13, True), fill=INK)
-    for i, label in enumerate(("设置", "换装", "记忆")):
-        d.text((W - 152 + i * 48, 11), label, font=font(9), fill=INK_SOFT)
-    d.line([(14, 30), (W - 14, 30)], fill=INK, width=2)
+    # 漫画页眉：黑底条 + 话数，别像软件工具栏
+    d.rectangle([0, 0, W, 28], fill=INK)
+    d.text((14, 6), "第 1 话　第一次见面", font=font(11, True), fill=WHITE)
+    for i, label in enumerate(("换装", "记忆", "设置")):
+        d.text((W - 132 + i * 42, 8), label, font=font(9), fill=(226, 220, 228))
 
 
-def your_panel(d, text, editing=False):
+def _limb(d, pts, w, ink=INK):
+    d.line(pts, fill=ink, width=w, joint="curve")
+    r = max(1, w // 2)
+    for (x, y) in (pts[0], pts[-1]):
+        d.ellipse([x - r, y - r, x + r, y + r], fill=ink)
+
+
+def reader_icon(d, cx, hy, k=1.0, w=3):
+    """「你」：大头 Q 版剪影，没脸、不分性别、简笔。"""
+    r = 17 * k
+    d.ellipse([cx - r, hy - r, cx + r, hy + r], fill=WHITE, outline=INK, width=w)
+    _limb(d, [(cx + 1.5 * k, hy - r + 1), (cx + 4 * k, hy - r - 6 * k),
+              (cx + 11 * k, hy - r - 9 * k)], max(2, int(w * 0.85)))
+    _limb(d, [(cx, hy + r - 1), (cx, hy + r + 4 * k)], w)
+    by = hy + r + 3 * k
+    bw, bh = 11 * k, 13 * k
+    d.rounded_rectangle([cx - bw, by, cx + bw, by + bh], radius=int(6 * k),
+                        fill=WHITE, outline=INK, width=w)
+    _limb(d, [(cx - bw + 1, by + 2), (cx - bw - 9 * k, by + 8 * k)], w)
+    _limb(d, [(cx + bw - 1, by + 2), (cx + bw + 9 * k, by + 8 * k)], w)
+    _limb(d, [(cx - 4 * k, by + bh), (cx - 4 * k, by + bh + 7 * k)], w)
+    _limb(d, [(cx + 4 * k, by + bh), (cx + 4 * k, by + bh + 7 * k)], w)
+
+
+YOU_BUB = (106, 44, 516, 150)      # 气泡框（页面坐标）
+YOU_DIV = 96                       # 气泡内「上一句」与输入行的分界
+
+
+def you_entry_box(has_prev):
+    """输入行的位置：没上一句时贴着提示语，有上一句时在分界线下面。"""
+    x0, _, x1, _ = YOU_BUB
+    y = YOU_DIV + 6 if has_prev else 52
+    return (x0 + 14, y, x1 - 84, y + 36)
+
+
+def your_panel(d, text, editing=False, name="你"):
     x0, y0, x1, y1 = P_YOU
-    panel(d, P_YOU, (252, 238, 245))
-    cx, cy, r = 60, (y0 + y1) // 2, 33
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=WHITE, outline=INK, width=3)
-    d.arc([cx - 18, cy - 8, cx + 18, cy + 16], 200, 340, fill=INK, width=2)
-    d.ellipse([cx - 12, cy - 4, cx - 6, cy + 2], fill=INK)
-    d.ellipse([cx + 4, cy - 4, cx + 10, cy + 2], fill=INK)
-    d.arc([cx - 10, cy + 8, cx + 10, cy + 18], 205, 335, fill=(198, 24, 112), width=2)
-    d.line([(104, y0 + 18), (104, y1 - 18)], fill=INK, width=2)
+    icy = y0 + 74
+    reader_icon(d, 60, y0 + 58, k=1.4, w=3)
 
-    f = font(15)
+    bubble(d, YOU_BUB, (88, icy - 8), WHITE, INK, 3, 16, tw=13)
+    bx0, by0, bx1, by1 = YOU_BUB
+
     if text:
-        ty = y0 + 24
-        for ln in wrap(text, f, 396)[:3]:
-            d.text((116, ty), ln, font=f, fill=INK)
-            ty += 23
-    else:
-        d.text((116, y0 + 26), "点这一格，说点什么…", font=font(14), fill=(178, 120, 150))
-
-    d.rectangle([x0 + 6, y1 - 26, x0 + 62, y1 - 8], fill=INK)
-    d.text((x0 + 12, y1 - 24), "你", font=font(10, True), fill=WHITE)
+        f = font(12.5)
+        ty = by0 + 10
+        for ln in wrap(text, f, (bx1 - bx0) - 30)[:2]:
+            d.text((bx0 + 16, ty), ln, font=f, fill=INK)
+            ty += 20
+        if editing:
+            d.line([(bx0 + 14, YOU_DIV), (bx1 - 14, YOU_DIV)],
+                   fill=(214, 186, 204), width=1)
     if editing:
-        d.text((x1 - 88, y1 - 26), "Enter 发送", font=font(8.5), fill=(198, 24, 112))
+        d.text((bx1 - 78, by1 - 22), "Enter 发送", font=font(8.5), fill=(198, 24, 112))
+    elif not text:
+        d.text((bx0 + 16, by0 + 12), "点这里说点什么…", font=font(12), fill=(178, 120, 150))
 
 
-def her_panel(img, d, expr, pose, breath, blink):
+def speedlines(d, box, cx, cy, n=44, color=(214, 206, 218)):
+    """放射速度线：画在传入的图层上，由调用方用格子蒙版裁切。"""
+    import math
+    x0, y0, x1, y1 = box
+    rmax = max(x1 - x0, y1 - y0) * 1.35
+    for i in range(n):
+        a = 2 * math.pi * i / n + 0.31
+        r0 = 150 + (i * 37) % 90
+        d.line([(cx + r0 * math.cos(a), cy + r0 * math.sin(a)),
+                (cx + rmax * math.cos(a), cy + rmax * math.sin(a))],
+               fill=color + (255,), width=2)
+
+
+def her_panel(img, d, expr, pose, breath, blink, name="她"):
     x0, y0, x1, y1 = P_HER
-    panel(d, P_HER, WHITE)
-    halftone(d, (x0 + 10, y0 + 8, x1 - 10, y0 + 116))
-    sp = sprite("bust", 404)
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.rectangle(list(P_HER), fill=WHITE + (255,))
+    speedlines(ld, P_HER, W / 2 - 40, y1 - 120)
+    halftone(ld, (x0 + 14, y0 + 16, x1 - 14, y0 + 150))
+    halftone(ld, (x1 - 150, y1 - 132, x1 - 14, y1 - 14), color=(228, 222, 230), step=9, r=1.3)
+    sp = sprite("bust", 476)
+    if sp is not None and sp.width > W - 60:
+        k = (W - 60) / float(sp.width)
+        sp = sp.resize((int(sp.width * k), int(sp.height * k)), Image.LANCZOS)
     if sp is not None:
         bob = int(breath * 2.2)
-        img.alpha_composite(sp, (int(W / 2 - sp.width / 2), y1 - sp.height - 6 + bob))
-        d = ImageDraw.Draw(img)
+        layer.alpha_composite(sp, (int(W / 2 - sp.width / 2), y1 - sp.height + bob))
     else:
-        ground_shadow(d, W / 2, y1 - 10, 96)
-        chibi(d, W / 2, y1 - 8, 1.22, expr, pose, breath, blink)
-    d.rectangle([x0 + 8, y0 + 10, x0 + 54, y0 + 28], fill=INK)
-    d.text((x0 + 14, y0 + 12), "她", font=font(10, True), fill=WHITE)
+        ground_shadow(ld, W / 2, y1 - 10, 96)
+        chibi(ld, W / 2, y1 - 8, 1.22, expr, pose, breath, blink)
+
+    a = layer.getchannel("A")
+    a = Image.composite(a, Image.new("L", img.size, 0), rect_mask(img.size, P_HER))
+    layer.putalpha(a)
+    img.alpha_composite(layer)
+
+    d = ImageDraw.Draw(img)
     return d
 
 
@@ -381,28 +637,52 @@ def draw_slot(d, box, text, side, typing=False, tag=""):
         d.line([(x0 + 14 + cw, ty - 17), (x0 + 14 + cw, ty - 3)], fill=INK, width=2)
 
 
-def face_crop(height):
-    """特写格：侧脸整张，等比缩到格子的高度。"""
+def note_panel(d, lines):
+    """旁白格：斜边格子 + 切角 + 分隔线，像漫画旁注，不像表格。"""
+    x0, y0, x1, y1 = P_NOTE
+    panel(d, P_NOTE, (250, 248, 250))
+    d.text((x0 + 16, y0 + 16), "旁白", font=font(9, True), fill=(150, 142, 156))
+    f = font(11)
+    ty = y0 + 46
+    for ln in lines[:4]:
+        for seg in wrap(ln, f, (x1 - x0) - 30)[:2]:
+            d.text((x0 + 15, ty), seg, font=f, fill=(74, 68, 78))
+            ty += 22
+
+
+def inner_panel(d, text):
+    """内心格：干净的纸底 + 角标 + 括号里的心里话。"""
+    x0, y0, x1, y1 = P_FACE
+    panel(d, P_FACE, WHITE)
+    f = font(10)
+    ty = y0 + 48
+    for seg in wrap(text, f, (x1 - x0) - 34)[:4]:
+        d.text((x0 + 17, ty), seg, font=f, fill=(60, 54, 66))
+        ty += 21
+
+
+def face_crop(box, anchor=(0.5, 0.42)):
+    """特写格：把脸铺满格子（cover 裁切），比等比缩放更稳，不会溢出。"""
     head = sprite("head", 0)
     if head is None:
         return None
-    w = max(1, int(round(head.width * height / head.height)))
-    return head.resize((w, height), Image.LANCZOS)
+    bw = max(1, (box[2] - box[0]) - 14)
+    bh = max(1, (box[3] - box[1]) - 14)
+    return ImageOps.fit(head, (bw, bh), method=Image.LANCZOS, centering=anchor)
 
 
 def compose(expr="neutral", pose="stand", your_text="", reply="", reply_side="right",
             typing=False, breath=0.0, blink=0.0, editing=False, show_hint=True,
-            hint="", notes=None, reply_tag=""):
+            hint="", notes=None, reply_tag="", inner="",
+            user_name="你", char_name="她", inner_tag="内心"):
     img = Image.new("RGBA", (W, H), PAGE + (255,))
     d = ImageDraw.Draw(img)
     header(d)
 
-    your_panel(d, your_text, editing)
-    d = her_panel(img, d, expr, pose, breath, blink)
-
-    # 分格线压在人物与网点上
-    for box in (P_YOU, P_HER):
-        panel_border(d, box)
+    # 一整块画面：每格先把矩形铺满，再用斜线去“切”视觉分割（内容不被切掉）
+    panel(d, P_YOU, (252, 238, 245))
+    your_panel(d, your_text, editing, user_name)
+    d = her_panel(img, d, expr, pose, breath, blink, char_name)
 
     if reply:
         key = ("R" if reply_side.startswith("r") else "L") + "1"
@@ -411,31 +691,18 @@ def compose(expr="neutral", pose="stand", your_text="", reply="", reply_side="ri
                   typing, tag=reply_tag)
 
     # 下排：旁白格
-    panel(d, P_NOTE, (246, 242, 246))
-    d.text((P_NOTE[0] + 12, P_NOTE[1] + 10), "旁白", font=font(9, True), fill=(150, 140, 158))
-    f = font(10.5)
-    ty = P_NOTE[1] + 34
     lines = list(notes or [])
     if not lines and show_hint:
         lines = [hint or "点上面那一格，跟她说话"]
-    for ln in lines[:4]:
-        for seg in wrap(ln, f, (P_NOTE[2] - P_NOTE[0]) - 26)[:2]:
-            d.text((P_NOTE[0] + 12, ty), seg, font=f, fill=INK_SOFT)
-            ty += 18
+    note_panel(d, lines)
 
-    # 下排：特写格
-    panel(d, P_FACE, WHITE)
-    crop = face_crop((P_FACE[3] - P_FACE[1]) - 14)
-    if crop is not None:
-        x = P_FACE[0] + ((P_FACE[2] - P_FACE[0]) - crop.width) // 2
-        img.alpha_composite(crop, (x, P_FACE[3] - crop.height - 6))
-        d = ImageDraw.Draw(img)
-    d.rectangle([P_FACE[2] - 46, P_FACE[1] + 8, P_FACE[2] - 8, P_FACE[1] + 26], fill=INK)
-    d.text((P_FACE[2] - 42, P_FACE[1] + 10), "特写", font=font(9, True), fill=WHITE)
+    # 下排：内心格
+    inner_panel(d, inner or "（……还在想刚才的话。）")
 
-    for box in (P_NOTE, P_FACE):
-        panel_border(d, box)
-
+    page_lines(d)
+    # 她的名字写在格子上角（带白描边），不套框；「你」不再有名字
+    tag(d, P_HER[0] + 16, P_HER[1] + 16, char_name, 11)
+    tag(d, P_FACE[0] + 14, P_FACE[1] + 14, inner_tag, 10)
     d.text((W / 2 - 6, H - 12), "01", font=font(8), fill=GRAY)
     return img
 
@@ -448,17 +715,32 @@ def hard_alpha(img, thr=128):
 
 
 def render_chibi(expr="neutral", pose="stand", breath=0.0, blink=0.0, w=150, h=300):
-    """小人态：透明背景，只留角色。"""
-    sp = sprite("body", h - 10)
+    """小人态：透明背景，只留角色。
+
+    breath 是相位（0..2π）：呼吸缩放 + 上下浮动 + 极轻微摇摆，脚底不动。
+    """
+    sp = sprite("chibi", h - 16)
     if sp is not None:
-        if sp.width > w - 4:
-            nw = w - 4
-            nh = max(1, int(round(sp.height * nw / sp.width)))
-            sp = sp.resize((nw, nh), Image.LANCZOS)
+        ph = breath
+        sy = 1.0 + 0.010 * math.sin(ph)          # 呼吸：高度微变
+        sx = 1.0 + 0.004 * math.sin(ph)          # 宽度补偿，避免看起来被压扁
+        sp = sp.resize((max(1, int(sp.width * sx)), max(1, int(sp.height * sy))),
+                       Image.LANCZOS)
+        if sp.width > w - 2:                      # 形象太胖就按宽度缩
+            sp = sp.resize((w - 2, max(1, int(sp.height * (w - 2) / sp.width))),
+                           Image.LANCZOS)
+        deg = 1.1 * math.sin(ph * 0.5)            # 缓慢摇摆
+        if abs(deg) > 0.05:
+            sp = sp.rotate(deg, resample=Image.BICUBIC, expand=True)
+        # 旋转后可能超出画布，按外框再收一次
+        if sp.width > w - 2 or sp.height > h - 2:
+            k = min((w - 2) / sp.width, (h - 2) / sp.height)
+            sp = sp.resize((max(1, int(sp.width * k)), max(1, int(sp.height * k))),
+                           Image.LANCZOS)
+        bob = math.sin(ph) * 2.0                  # 上下浮动
         img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        bob = int(breath * 1.6)
-        x = int((w - sp.width) / 2)
-        y = h - sp.height + bob
+        x = (w - sp.width) // 2
+        y = max(0, h - 7 - sp.height + int(bob))   # 留 7px 底边，别把鞋切掉
         img.alpha_composite(sp, (x, y))
         return hard_alpha(img)
     big = 3
@@ -469,3 +751,19 @@ def render_chibi(expr="neutral", pose="stand", breath=0.0, blink=0.0, w=150, h=3
     a = img.getchannel("A").point(lambda v: 255 if v > 110 else 0)
     img.putalpha(a)
     return img
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -85,7 +85,7 @@ def main(out_dir="preview"):
     bg3.save(os.path.join(out_dir, "app-remind.png"))
 
     # 3) 小人态
-    chibi = art.render_chibi("smile", breath=1.4, w=212, h=372)
+    chibi = art.render_chibi("smile", breath=1.4, w=176, h=372)
     desk3 = desktop()
     desk3.paste(chibi, (300, 420), chibi)
     desk3.save(os.path.join(out_dir, "app-chibi.png"))
