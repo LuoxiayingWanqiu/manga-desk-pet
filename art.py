@@ -451,6 +451,10 @@ def render_chibi(expr="neutral", pose="stand", breath=0.0, blink=0.0, w=150, h=3
     """小人态：透明背景，只留角色。"""
     sp = sprite("body", h - 10)
     if sp is not None:
+        if sp.width > w - 4:
+            nw = w - 4
+            nh = max(1, int(round(sp.height * nw / sp.width)))
+            sp = sp.resize((nw, nh), Image.LANCZOS)
         img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         bob = int(breath * 1.6)
         x = int((w - sp.width) / 2)

@@ -339,7 +339,7 @@ class Pet:
         finally:
             m.grab_release()
 
-    SIZES = {"paper": (W, H), "chibi": (176, 372), "bookmark": (96, 210)}
+    SIZES = {"paper": (W, H), "chibi": (212, 372), "bookmark": (96, 210)}
 
     def set_state(self, state):
         # 切形态时让「底边中点」不动，纸窗不会跳走
