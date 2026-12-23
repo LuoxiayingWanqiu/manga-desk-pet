@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>漫画桌宠</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <div id="app">
+    <div id="page-root" class="page-root"></div>
+    <div id="overlay-root" class="overlay-root"></div>
+    <div id="toast" class="toast" hidden></div>
+    <div id="splash" class="splash">
+      <img src="../assets/media/title_mygo.png" class="splash-icon" alt="漫画桌宠">
+      <div id="splash-hint" class="splash-hint">点击进入游戏</div>
+    </div>
+    <div id="flip-layer" class="flip-layer" hidden></div>
+  </div>
+</body>
+</html>

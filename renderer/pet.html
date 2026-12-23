@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>漫画桌宠</title>
+  <link rel="stylesheet" href="pet.css">
+</head>
+<body>
+  <div id="pet-root" class="pet-root">
+    <header id="pet-header" class="pet-header">
+      <div class="pet-heading">
+        <span id="pet-name" class="pet-name">高松灯</span>
+        <span id="pet-chapter" class="pet-chapter">第 1 话　第一次见面</span>
+      </div>
+      <div class="pet-controls">
+        <button id="pet-mode" class="pet-control" type="button" title="点击切换形象">漫画</button>
+        <button id="pet-main" class="pet-control" type="button" title="打开主界面">主界面</button>
+        <button id="pet-hide" class="pet-control pet-close" type="button" title="隐藏桌宠">×</button>
+      </div>
+    </header>
+
+    <main class="pet-stage">
+      <section id="pet-bubble" class="pet-bubble" role="button" tabindex="0"
+               title="点这里，打开聊天">
+        <p id="pet-bubble-text" class="pet-bubble-text">点我，跟你说说话。</p>
+        <svg class="pet-tail" width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
+          <polygon points="0,0 20,0 10,14" fill="#FFFFFF" stroke="#1A161C"
+                   stroke-width="2" stroke-linejoin="round"/>
+        </svg>
+      </section>
+
+      <div id="pet-choices" class="pet-choices" aria-label="对话选项"></div>
+
+      <div id="pet-character" class="pet-character" title="点她互动">
+        <div class="pet-ground"></div>
+        <img id="pet-image" class="pet-image" alt="高松灯" draggable="false">
+        <img id="pet-reaction" class="pet-reaction" alt="" draggable="false"
+             style="display:none">
+      </div>
+    </main>
+  </div>
+  <script src="pet.js"></script>
+</body>
+</html>

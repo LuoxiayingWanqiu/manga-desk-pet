@@ -1,0 +1,16 @@
+{
+  "name": "manga-desk-pet",
+  "version": "1.0.0",
+  "description": "高松灯 / 凑企鹅 桌面宠物（Windows Electron 移植版）",
+  "main": "main.js",
+  "author": "LuoxiayingWanqiu",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check src/store.js && node --check src/chat.js && node --check src/core.js && node --check src/ai.js && node --check src/model.js && node --check src/generated.js && node --check renderer/renderer.js && node --check renderer/pet.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
